@@ -1,22 +1,21 @@
 ---
-title: "Data Science for Management Research"
+title: "Data Science for Global Managers"
 subtitle: "Case Study: Gogoro Green Product Customer Satisfaction and Loyalty"
 format:
   html:
     embed-resources: true
     toc: true
-    number-sections: true
-#   pdf:
-#     toc: true
-#     number-sections: true
-#     colorlinks: true
+    toc-depth: 3
+    number-sections: false
+filters:
+  - numbering.lua
 jupyter: python3
 execute:
   echo: true
   output: true
-  warning: false 
+  warning: false
   message: false
-  daemon: 300 
+  daemon: 300
 ---
 
 # Introduction to the Scenario
@@ -38,45 +37,103 @@ The primary purpose of this computational case study is to take Gogoro as an emp
 **Research Scope:**
 A quantitative sample of $n=208$ respondents was collected from current product users. The research structural model proposes that independent variables—namely *Function*, *Usability*, *Price*, and *Brand Image* - will affect the mediator *Customer Satisfaction* significantly, yielding definitive *Customer Loyalty*. The subsequent computational results using Python will ultimately show that brand image affects customer satisfaction the most, followed by function. The deep managerial and environmental implications will be synthesized based on these empirical results.
 
+# How to Practice
+
+All exercises are done as Python scripts (`.py` files) in **Google Antigravity IDE**. You need two programs. Install Python first, because Antigravity IDE does not replace it.
+
+| Program | Role | Download |
+|---------|------|----------|
+| **Python** (3.10 or higher) | Runs your code | [python.org/downloads](https://www.python.org/downloads/) |
+| **Google Antigravity IDE** | The app where you write your code | [antigravity.google/download](https://antigravity.google/download) |
+
+## Set Up Your Computer
+
+1. **Install Python.** On Windows, select **Add python.exe to PATH** during installation.
+2. **Install Antigravity IDE.** On the download page, find **Antigravity IDE**, select the **Standalone IDE** tab, and choose the installer for your computer. Sign in with a Google account.
+3. **Create a course folder**, such as `DataScience_Course`. In Antigravity IDE, choose **File → Open Folder** and select it.
+4. **Install the packages.** Choose **View → Terminal**, and run this command (use `python3` instead of `python` on macOS):
+
+```
+python -m pip install numpy pandas matplotlib seaborn scipy statsmodels scikit-learn semopy factor_analyzer
+```
+
+## Run the Examples
+
+1. Create a new `.py` file in your course folder, such as `session_1_1.py`, and type the example code.
+2. Save the file, and run it in the terminal with `python session_1_1.py` (`python3 session_1_1.py` on macOS).
+3. If a chart opens in a new window, close the window to let the program continue.
+4. Complete the Student Task, and then answer the Evaluation Questions.
+
+Examples within a session build on each other. If you see an error such as `NameError: name 'pd' is not defined`, add the import lines and the data from the earlier examples to the top of your file.
+
+You may ask the AI agent in Antigravity IDE to explain code and errors. Write the first version yourself, check every suggestion, and do not share personal or confidential data.
+
 # Synthetic Dataset Generation
 
 At the beginning of our workflow, we must generate a synthetic dataset reflecting the scenario constraints: $n=208$, with Brand Image having the highest correlation with Satisfaction.
 
-Run the following Python block in your environment to create `gogoro_data.csv`:
+Run the following Python block to create `data/gogoro_data.csv`, or download [gogoro_data.csv](data/gogoro_data.csv) and save it in a folder named `data` inside your course folder:
 
 ```python
+import os
 import pandas as pd
 import numpy as np
 
-np.random.seed(42)
+rng = np.random.default_rng(42)
 n = 208
 
-# Generate random data representing the constructs
-data = {'Respondent_ID': range(1, n + 1), 
-        'Age': np.random.randint(18, 60, n),
-        'Func1': np.random.randint(2, 6, n), 
-        'Func2': np.random.randint(2, 6, n),
-        'Usab1': np.random.randint(2, 6, n), 
-        'Usab2': np.random.randint(2, 6, n),
-        'Price1': np.random.randint(2, 6, n), 
-        'Price2': np.random.randint(2, 6, n),
-        'Brand1': np.random.randint(3, 6, n), 
-        'Brand2': np.random.randint(3, 6, n),
-        'Sat1': np.random.randint(2, 6, n), 
-        'Sat2': np.random.randint(2, 6, n),
-        'Loyal1': np.random.randint(2, 6, n), 
-        'Loyal2': np.random.randint(2, 6, n)}
+# Six independent standard-normal columns, adjusted so that the sample itself
+# has mean 0, SD 1 and zero correlation (removes sampling error in the design)
+raw = rng.standard_normal((n, 6))
+raw -= raw.mean(axis=0)
+base = raw @ np.linalg.inv(np.linalg.cholesky(np.cov(raw.T))).T
+
+# 1. Correlated latent predictors (standardized, pairwise r = 0.30)
+predictors = ['Func', 'Usab', 'Price', 'Brand']
+cov = np.full((4, 4), 0.30)
+np.fill_diagonal(cov, 1.0)
+latent = pd.DataFrame(base[:, :4] @ np.linalg.cholesky(cov).T,
+                      columns=predictors)
+
+# 2. Structural paths: Brand Image is the strongest driver, then Function
+latent['Sat'] = (0.50 * latent['Brand'] + 0.30 * latent['Func']
+                 + 0.10 * latent['Usab'] + 0.10 * latent['Price']
+                 + 0.60 * base[:, 4])
+latent['Loyal'] = (0.60 * latent['Sat'] + 0.15 * latent['Brand']
+                   + 0.60 * base[:, 5])
+
+
+# 3. Convert a latent score into a 5-point Likert item (loading = 0.88)
+def likert(score, mean, loading=0.88):
+    z = (score - score.mean()) / score.std()
+    item = loading * z + rng.normal(0, np.sqrt(1 - loading**2), n)
+    return np.clip(np.round(mean + item), 1, 5).astype(int)
+
+
+data = {
+    'Respondent_ID': range(1, n + 1),
+    'Age': rng.integers(18, 60, n),
+    'Gender': rng.integers(0, 2, n),
+    'Ownership_Months': rng.integers(1, 36, n),
+}
+# construct: (number of items, average response)
+constructs = {'Func': (3, 3.5), 'Usab': (3, 3.4), 'Price': (3, 3.2),
+              'Brand': (3, 3.7), 'Sat': (2, 3.5), 'Loyal': (2, 3.5)}
+for name, (k, mean) in constructs.items():
+    for i in range(1, k + 1):
+        data[f'{name}{i}'] = likert(latent[name], mean)
 
 df = pd.DataFrame(data)
-df.to_csv('gogoro_data.csv', index=False)
-print("gogoro_data.csv created successfully with 208 rows.")
+os.makedirs('data', exist_ok=True)
+df.to_csv('data/gogoro_data.csv', index=False)
+print(f"gogoro_data.csv created successfully with {n} rows.")
 ```
 
 # Module 1: Data Integrity and Descriptive Analysis
 
 Before testing the impact of brand image or function, the data must be validated for quality and the sample must be described.
 
-## Section 1: Data Cleaning
+## Session 1.1: Data Cleaning
 
 ### Objective
 To identify and remove incomplete responses or straight-lining to ensure the sample is clean and valid.
@@ -105,7 +162,7 @@ This phenomenon occurs when a respondent selects the exact same answer down a co
 ```{python}
 import pandas as pd
 
-df = pd.read_csv('gogoro_data.csv')
+df = pd.read_csv('data/gogoro_data.csv')
 v_df = df.copy()
 
 # Report missing data before cleaning
@@ -137,7 +194,7 @@ print(f"Rows remaining after cleaning: {len(v_df)}")
 
 ### Student Task
 
-Open Visual Studio Code. 
+Open Antigravity IDE. 
 Create a new file named `StudentName_Cleaning.py`. 
 Modify the variance threshold from $> 0$ to $> 0.5$ and observe the change in the number of rows remaining.
 
@@ -148,7 +205,7 @@ Modify the variance threshold from $> 0$ to $> 0.5$ and observe the change in th
 4. What does the `dropna()` function do in pandas?
 5. Statistically, why do we calculate variance across a row to detect bad survey responses?
 
-## Section 2: Descriptive Statistics
+## Session 1.2: Descriptive Statistics
 
 ### Objective
 To calculate the mean, standard deviation, and frequency of demographic variables to describe the sample profile.
@@ -171,7 +228,7 @@ For demographic variables (like age, gender, geographic location or income), cal
 ```{python}
 import pandas as pd
 
-df = pd.read_csv('gogoro_data.csv')
+df = pd.read_csv('data/gogoro_data.csv')
 
 # Calculate descriptive statistics for numerical variables
 print("Age Description:")
@@ -182,7 +239,7 @@ print("\nMean of Brand1:", round(df['Brand1'].mean(), 2))
 ```
 
 ### Student Task
-Create `StudentName_Descriptive.py` in Visual Studio Code. Calculate the mean and standard deviation specifically for the `Price1` column. Print both values. Observe the standard deviation. 
+Create `StudentName_Descriptive.py` in Antigravity IDE. Calculate the mean and standard deviation specifically for the `Price1` column. Print both values. Observe the standard deviation. 
 
 ### Evaluation Questions
 1. What is central tendency in statistics?
@@ -191,7 +248,7 @@ Create `StudentName_Descriptive.py` in Visual Studio Code. Calculate the mean an
 4. What pandas method provides a quick statistical summary of a numerical column?
 5. How can descriptive statistics help determine if a sample represents a target population?
 
-## Section 3: Outlier Detection
+## Session 1.3: Outlier Detection
 
 ### Objective
 To use Mahalanobis Distance to identify multivariate outliers that may skew the analysis results.
@@ -213,29 +270,7 @@ $$x < Q_1 - 1.5 \times IQR \quad \text{or} \quad x > Q_3 + 1.5 \times IQR$$
 
 Values beyond $3 \times IQR$ from the quartiles are called **extreme outliers**. A **boxplot** directly visualises these boundaries: the box spans $Q_1$ to $Q_3$, the whiskers extend to the fences, and any points plotted beyond the whiskers are outliers.
 
-### Python Example Code (Univariate)
-```{python}
-import pandas as pd
-import matplotlib.pyplot as plt
-
-df = pd.read_csv('gogoro_data.csv')
-
-fig, axes = plt.subplots(1, 3, figsize=(10, 5))
-for ax, col in zip(axes, ['Func1', 'Price1', 'Brand1']):
-    ax.boxplot(df[col].dropna(), patch_artist=True,
-               boxprops=dict(facecolor='steelblue', alpha=0.6))
-    ax.set_title(col)
-    ax.set_ylabel('Score')
-
-    q1, q3 = df[col].quantile(0.25), df[col].quantile(0.75)
-    iqr = q3 - q1
-    n_out = ((df[col] < q1 - 1.5 * iqr) | (df[col] > q3 + 1.5 * iqr)).sum()
-    ax.set_xlabel(f'Outliers: {n_out}')
-
-plt.suptitle('Univariate Outlier Detection via Boxplot')
-plt.tight_layout()
-plt.show()
-```
+#### Multivariate Outlier Detection (Mahalanobis Distance)
 
 **Mahalanobis Distance ($D^2$):** A multidimensional measure calculating how far a data point is from the multi-dimensional center of all variables, adjusting for covariance (how variables correlate with each other, scaling elliptical structures).
 
@@ -255,13 +290,41 @@ Decision rule: If $D^2 > \chi^2_{k,\,\alpha}$, reject $H_0$ and flag the case as
 **Industry Application:** In anti-fraud divisions within banking, Mahalanobis Distance is aggressively implemented to detect anomalous credit card behaviors (where individual transaction amounts might be normal, but the combined velocity, location, and amounts deviate from the owner's multi-dimensional covariance matrix).
 
 ### Python Example Code
+
+#### Univariate: Boxplot and IQR
+
+```{python}
+import pandas as pd
+import matplotlib.pyplot as plt
+
+df = pd.read_csv('data/gogoro_data.csv')
+
+fig, axes = plt.subplots(1, 3, figsize=(10, 5))
+for ax, col in zip(axes, ['Func1', 'Price1', 'Brand1']):
+    ax.boxplot(df[col].dropna(), patch_artist=True,
+               boxprops=dict(facecolor='steelblue', alpha=0.6))
+    ax.set_title(col)
+    ax.set_ylabel('Score')
+
+    q1, q3 = df[col].quantile(0.25), df[col].quantile(0.75)
+    iqr = q3 - q1
+    n_out = ((df[col] < q1 - 1.5 * iqr) | (df[col] > q3 + 1.5 * iqr)).sum()
+    ax.set_xlabel(f'Outliers: {n_out}')
+
+plt.suptitle('Univariate Outlier Detection via Boxplot')
+plt.tight_layout()
+plt.show()
+```
+
+#### Multivariate: Mahalanobis Distance
+
 ```{python}
 import pandas as pd
 import numpy as np
 import scipy.stats as stats
 import scipy.spatial.distance
 
-df = pd.read_csv('gogoro_data.csv')
+df = pd.read_csv('data/gogoro_data.csv')
 X = df[['Func1', 'Price1', 'Brand1']]
 
 m_dist = [
@@ -284,7 +347,7 @@ print("Number of outliers detected:", len(outliers))
 > **Interpreting the Output:** The count represents respondents whose squared Mahalanobis distance exceeds the $\chi^2$ critical value at $\alpha = 0.01$ with $df = 3$. For each flagged case, $H_0$ is rejected — the respondent's combined pattern across Func1, Price1, and Brand1 is statistically anomalous relative to the multivariate distribution of the full sample. Removing these cases before structural analysis reduces the risk of distorted regression coefficients and inflated standard errors.
 
 ### Student Task
-Create `StudentName_Outlier.py` in Visual Studio Code. Modify the alpha threshold of the $\chi^2$ test to $0.05$ instead of $0.01$ and observe the change in the number of outliers detected.
+Create `StudentName_Outlier.py` in Antigravity IDE. Modify the alpha threshold of the $\chi^2$ test to $0.05$ instead of $0.01$ and observe the change in the number of outliers detected.
 
 ### Evaluation Questions
 1. What is the difference between a univariate and a multivariate outlier?
@@ -293,7 +356,7 @@ Create `StudentName_Outlier.py` in Visual Studio Code. Modify the alpha threshol
 4. What role does the $\chi^2$ distribution play in outlier detection?
 5. Statistically, what does the covariance matrix represent?
 
-## Section 4: Normality Testing
+## Session 1.4: Normality Testing
 
 ### Objective
 To assess the distribution of responses using Skewness and Kurtosis to ensure data fits the assumptions of standard regression.
@@ -325,7 +388,7 @@ Decision rule: If $p < 0.05$, reject $H_0$ — the distribution significantly de
 import pandas as pd
 from scipy import stats
 
-df = pd.read_csv('gogoro_data.csv')
+df = pd.read_csv('data/gogoro_data.csv')
 
 # Assessing normality for the Brand1 item (Shapiro-Wilk)
 stat, p = stats.shapiro(df['Brand1'])
@@ -337,7 +400,7 @@ print(norm_test)
 > **Interpreting the Output:** The table reports the **W statistic** (ranges 0–1; values closer to 1 indicate greater normality) and the **p-value**. If $p < 0.05$, $H_0$ is rejected — the variable's distribution is statistically non-normal. For Likert-scale survey items (1–5), mild non-normality is common. Assess acceptability using the skewness ($|Skew| < 2$) and kurtosis ($|Kurt| < 3$) criteria described above rather than relying on the Shapiro-Wilk p-value alone when $n > 100$.
 
 ### Student Task
-Create `StudentName_Normality.py` in Visual Studio Code. Use `scipy.stats.shapiro()` to test the normality of `Sat1`. Observe the p-value. If $p < 0.05$, the variable violates the normality assumption.
+Create `StudentName_Normality.py` in Antigravity IDE. Use `scipy.stats.shapiro()` to test the normality of `Sat1`. Observe the p-value. If $p < 0.05$, the variable violates the normality assumption.
 
 ### Evaluation Questions
 1. Why is the assumption of normality important in parametric statistics?
@@ -350,7 +413,7 @@ Create `StudentName_Normality.py` in Visual Studio Code. Use `scipy.stats.shapir
 
 This module confirms that the survey items used to measure constructs like "Brand Image" or "Function" are actually measuring what they intend to.
 
-## Section 1: Reliability
+## Session 2.1: Reliability
 
 ### Objective
 To assess the reliability of survey constructs using Cronbach's Alpha, confirming that measurement items produce consistent and stable results free from random error.
@@ -381,7 +444,7 @@ A preferred alternative to Cronbach's Alpha that accounts for unequal item loadi
 import pandas as pd
 import numpy as np
 
-df = pd.read_csv('gogoro_data.csv')
+df = pd.read_csv('data/gogoro_data.csv')
 brand_items = df[['Brand1', 'Brand2']]
 
 n = brand_items.shape[1]
@@ -392,7 +455,7 @@ print("Cronbach's Alpha (Brand Image):", round(alpha, 3))
 ```
 
 ### Student Task
-Create `StudentName_Reliability.py` in Visual Studio Code. Extract the items for `Function` (`Func1`, `Func2`) and calculate their Cronbach's Alpha using the formula $\\alpha = \\frac{n}{n-1}\\left(1 - \\frac{\\sum \\sigma_i^2}{\\sigma_T^2}\\right)$. Then repeat for `Usability` (`Usab1`, `Usab2`). Compare results and observe whether both constructs meet the $0.70$ threshold.
+Create `StudentName_Reliability.py` in Antigravity IDE. Extract the items for `Function` (`Func1`, `Func2`) and calculate their Cronbach's Alpha using the formula $\\alpha = \\frac{n}{n-1}\\left(1 - \\frac{\\sum \\sigma_i^2}{\\sigma_T^2}\\right)$. Then repeat for `Usability` (`Usab1`, `Usab2`). Compare results and observe whether both constructs meet the $0.70$ threshold.
 
 ### Evaluation Questions
 1. What does reliability mean in the context of a survey measurement model?
@@ -401,7 +464,7 @@ Create `StudentName_Reliability.py` in Visual Studio Code. Extract the items for
 4. If questions about "Price" have an alpha of $0.45$, what should the researcher conclude?
 5. What is the difference between Cronbach's Alpha and Composite Reliability?
 
-## Section 2: Convergent Validity
+## Session 2.2: Convergent Validity
 
 ### Objective
 To ensure items heavily load onto their intended constructs and evaluate Average Variance Extracted ($AVE$).
@@ -439,7 +502,7 @@ This is the mean of the **squared standardized factor loadings** — the average
 import pandas as pd
 from statsmodels.multivariate.factor import Factor
 
-df = pd.read_csv('gogoro_data.csv')
+df = pd.read_csv('data/gogoro_data.csv')
 sat_items = df[['Sat1', 'Sat2']]
 
 fa = Factor(sat_items.values, n_factor=1, method='pa')
@@ -452,7 +515,7 @@ print(result.loadings.flatten())
 > **Interpreting the Output:** Each value is a standardized factor loading $\lambda_i$ from the equation $x_i = \lambda_i F + \epsilon_i$. Loadings $\ge 0.70$ indicate the item shares $\ge 49\%$ of its variance with the latent construct ($\lambda^2 \ge 0.49$), satisfying convergent validity. Compute the AVE as the mean of the squared loadings: $AVE = \frac{\sum \lambda_i^2}{n}$. If $AVE \ge 0.50$, convergent validity is confirmed for the Satisfaction construct.
 
 ### Student Task
-Create `StudentName_Convergent.py` in Visual Studio Code. Extract the items for `Price` (`Price1`, `Price2`). Fit a `Factor` model from `statsmodels.multivariate.factor` with 1 factor using `method='pa'`, and print the resulting factor loadings via `result.loadings`. Observe if they exceed $0.50$.
+Create `StudentName_Convergent.py` in Antigravity IDE. Extract the items for `Price` (`Price1`, `Price2`). Fit a `Factor` model from `statsmodels.multivariate.factor` with 1 factor using `method='pa'`, and print the resulting factor loadings via `result.loadings`. Observe if they exceed $0.50$.
 
 ### Evaluation Questions
 1. What does convergent validity measure?
@@ -461,7 +524,7 @@ Create `StudentName_Convergent.py` in Visual Studio Code. Extract the items for 
 4. What does $AVE$ represent mathematically?
 5. Why must $AVE$ be $\ge 0.50$?
 
-## Section 3: Discriminant Validity
+## Session 2.3: Discriminant Validity
 
 ### Objective
 To ensure constructs are statistically distinct from one another using the Fornell-Larcker Criterion.
@@ -483,7 +546,7 @@ This remains a mathematically stringent statistical test for ensuring discrimina
 ```{python}
 import pandas as pd
 
-df = pd.read_csv('gogoro_data.csv')
+df = pd.read_csv('data/gogoro_data.csv')
 df['Func_Score'] = df[['Func1', 'Func2']].mean(axis=1)
 df['Usab_Score'] = df[['Usab1', 'Usab2']].mean(axis=1)
 
@@ -492,7 +555,7 @@ print("Correlation (Function ~ Usability):", round(correlation, 3))
 ```
 
 ### Student Task
-Create `StudentName_Discriminant.py` in Visual Studio Code. Calculate the average score for `Brand` and for `Sat`. Calculate the correlation between these two scores and observe if it would likely shadow $\sqrt{AVE}$.
+Create `StudentName_Discriminant.py` in Antigravity IDE. Calculate the average score for `Brand` and for `Sat`. Calculate the correlation between these two scores and observe if it would likely shadow $\sqrt{AVE}$.
 
 ### Evaluation Questions
 1. Why is discriminant validity necessary in a survey?
@@ -501,7 +564,7 @@ Create `StudentName_Discriminant.py` in Visual Studio Code. Calculate the averag
 4. If $\sqrt{AVE}$ for "Price" is $0.60$, and its correlation with "Function" is $0.75$, what is the conclusion?
 5. Statistically, how do we combine survey items into a single construct score for basic correlation analysis?
 
-## Section 4: Correlation Analysis
+## Session 2.4: Correlation Analysis
 
 ### Objective
 To examine the linear relationships between constructs using Pearson correlation coefficients, interpret the direction and strength of associations, and build a correlation matrix for the Gogoro dataset.
@@ -542,7 +605,7 @@ import pandas as pd
 import seaborn as sns
 import matplotlib.pyplot as plt
 
-df = pd.read_csv('gogoro_data.csv')
+df = pd.read_csv('data/gogoro_data.csv')
 
 df['Brand'] = df[['Brand1', 'Brand2']].mean(axis=1)
 df['Func']  = df[['Func1',  'Func2' ]].mean(axis=1)
@@ -559,7 +622,7 @@ print(corr_matrix)
 > **Interpreting the Output:** Each cell shows the Pearson $r$ between two construct composite scores. Values close to $\pm 1$ indicate strong linear relationships; values near 0 indicate negligible association. Read the `Sat` column to identify which constructs most strongly co-vary with Customer Satisfaction — stronger correlations suggest better predictor candidates for structural modeling. Note: $H_0$ ($r = 0$) cannot be formally tested from this output alone; significance requires p-values from `pingouin.pairwise_corr()`. All diagonal values equal 1.0 by definition.
 
 ### Student Task
-Create `StudentName_Correlation.py` in Visual Studio Code. Using the construct scores above, produce a heatmap using `seaborn.heatmap()` with `annot=True`. Identify the pair of constructs with the strongest positive correlation and the pair with the weakest. Write a one-sentence interpretation of each finding.
+Create `StudentName_Correlation.py` in Antigravity IDE. Using the construct scores above, produce a heatmap using `seaborn.heatmap()` with `annot=True`. Identify the pair of constructs with the strongest positive correlation and the pair with the weakest. Write a one-sentence interpretation of each finding.
 
 ### Evaluation Questions
 1. What does a Pearson correlation coefficient of $r = 0.72$ indicate about two variables?
@@ -572,7 +635,7 @@ Create `StudentName_Correlation.py` in Visual Studio Code. Using the construct s
 
 This module explores advanced relational modeling — how variables mediate and moderate causal paths, and how Structural Equation Modeling (SEM) tests entire theoretical frameworks simultaneously.
 
-## Section 1: Mediating Effect
+## Session 3.1: Mediating Effect
 
 ### Objective
 To test whether Customer Satisfaction acts as a mediating variable that transmits the effect of Brand Image on Customer Loyalty, using the Baron-Kenny steps and bootstrapping.
@@ -618,7 +681,7 @@ import pandas as pd
 import statsmodels.formula.api as smf
 from statsmodels.stats.mediation import Mediation
 
-df = pd.read_csv('gogoro_data.csv')
+df = pd.read_csv('data/gogoro_data.csv')
 
 outcome_model  = smf.ols('Loyal1 ~ Brand1 + Sat1', data=df)
 mediator_model = smf.ols('Sat1 ~ Brand1', data=df)
@@ -631,7 +694,7 @@ print(result.summary())
 > **Interpreting the Output:** The summary table reports four rows. **ACME** (Average Causal Mediation Effect) is the indirect effect $a \\times b$ — if its 95% bootstrapped CI excludes zero, Customer Satisfaction significantly mediates the Brand→Loyalty path. **ADE** (Average Direct Effect) is the direct path $c'$ — a non-significant ADE alongside a significant ACME indicates full mediation. **Total Effect** ($c = c' + a \\times b$) is the unmediated effect of Brand on Loyalty. **Prop. Mediated** shows the fraction of the total effect transmitted through Satisfaction. Use the CI columns rather than p-values to judge significance, as bootstrapped CIs are more reliable for indirect effects.
 
 ### Student Task
-Create `StudentName_Mediation.py` in Visual Studio Code. Use `statsmodels.stats.mediation.Mediation` to test whether `Sat1` mediates the relationship between `Func1` (IV) and `Loyal1` (DV). Fit the outcome model as `Loyal1 ~ Func1 + Sat1` and the mediator model as `Sat1 ~ Func1`. Report the ACME and whether its 95% CI excludes zero. State whether mediation is full or partial.
+Create `StudentName_Mediation.py` in Antigravity IDE. Use `statsmodels.stats.mediation.Mediation` to test whether `Sat1` mediates the relationship between `Func1` (IV) and `Loyal1` (DV). Fit the outcome model as `Loyal1 ~ Func1 + Sat1` and the mediator model as `Sat1 ~ Func1`. Report the ACME and whether its 95% CI excludes zero. State whether mediation is full or partial.
 
 ### Evaluation Questions
 1. What is the conceptual definition of a mediating variable?
@@ -640,7 +703,7 @@ Create `StudentName_Mediation.py` in Visual Studio Code. Use `statsmodels.stats.
 4. Why is bootstrapping preferred over traditional significance tests for indirect effects?
 5. In the Gogoro scenario, what serves as the mediator between Brand Image and Loyalty?
 
-## Section 2: Moderating Effect
+## Session 3.2: Moderating Effect
 
 ### Objective
 To test whether a third variable (moderator) changes the strength or direction of the relationship between an independent variable and a dependent variable, using interaction terms in regression.
@@ -678,7 +741,7 @@ Decision rule: If $p < 0.05$ for `Brand_x_Usab`, reject $H_0$ and conclude moder
 import pandas as pd
 import statsmodels.api as sm
 
-df = pd.read_csv('gogoro_data.csv')
+df = pd.read_csv('data/gogoro_data.csv')
 
 df['Brand_c'] = df['Brand1'] - df['Brand1'].mean()
 df['Usab_c']  = df['Usab1']  - df['Usab1'].mean()
@@ -694,7 +757,7 @@ print(model.summary().tables[1])
 > **Interpreting the Output:** The coefficient table has four rows: `const` (intercept), `Brand_c` (main effect of Brand Image), `Usab_c` (main effect of Usability), and `Brand_x_Usab` (interaction term). Focus on **`Brand_x_Usab`**: the coefficient indicates the direction of moderation (positive = amplifying effect; negative = buffering effect), and the p-value tests $H_0$: $b_3 = 0$. If $p < 0.05$, Usability significantly changes how Brand Image affects Customer Satisfaction — the moderating hypothesis is supported. The main effect coefficients (`Brand_c`, `Usab_c`) are interpreted at the mean of the other variable due to mean-centering.
 
 ### Student Task
-Create `StudentName_Moderation.py` in Visual Studio Code. Test whether `Price1` moderates the relationship between `Func1` and `Sat1`. Mean-center both `Func1` and `Price1`, create the interaction term, and run OLS. Report the coefficient and p-value of the interaction term. State whether moderation is supported.
+Create `StudentName_Moderation.py` in Antigravity IDE. Test whether `Price1` moderates the relationship between `Func1` and `Sat1`. Mean-center both `Func1` and `Price1`, create the interaction term, and run OLS. Report the coefficient and p-value of the interaction term. State whether moderation is supported.
 
 ### Evaluation Questions
 1. What is the conceptual definition of a moderating variable?
@@ -703,7 +766,7 @@ Create `StudentName_Moderation.py` in Visual Studio Code. Test whether `Price1` 
 4. If the interaction term coefficient is $b_3 = 0.22$, $p = 0.03$, what does this mean?
 5. How do "simple slopes" help interpret a significant moderation effect?
 
-## Section 3: Structural Equation Modeling
+## Session 3.3: Structural Equation Modeling
 
 ### Objective
 To build a Structural Equation Model (SEM) that simultaneously tests the full measurement model and structural paths linking Brand Image, Function, Usability, Price, Customer Satisfaction, and Customer Loyalty.
@@ -744,12 +807,14 @@ Decision rule: If $p < 0.05$ for a path coefficient, reject $H_0$ and retain the
 
 **Industry Application:** Management consulting firms use SEM to model the full chain from "Employee Engagement" → "Service Quality" → "Customer Satisfaction" → "Revenue Growth" in a single validated model.
 
+**Extended lab:** The [SEM Lab](sem_lab.html) shows a complete analysis, from data cleaning to moderation, with a longer questionnaire.
+
 ### Python Example Code
 ```{python}
 import pandas as pd
 import semopy
 
-df = pd.read_csv('gogoro_data.csv')
+df = pd.read_csv('data/gogoro_data.csv')
 
 # Define the full SEM: measurement model + structural paths
 model_desc = """
@@ -780,7 +845,7 @@ print(stats.to_string())
 > **Interpreting the Output:** The **Path Coefficients** table lists every estimated relationship. The `Estimate` column gives the standardized path coefficient; `p-value` tests $H_0$: path = 0. Focus on the **`Sat ~ Brand`** and **`Sat ~ Func`** rows to see which antecedents drive Satisfaction, and the **`Loyal ~ Sat`** row to confirm the mediating role. For **Model Fit Indices**: **CFI > 0.95** indicates excellent fit (values above 0.90 are acceptable); **RMSEA < 0.08** indicates acceptable fit (< 0.05 is excellent); **SRMR < 0.08** confirms the model reproduces the observed correlations well. A well-fitting SEM justifies interpreting the structural path estimates as theoretically meaningful.
 
 ### Student Task
-Create `StudentName_SEM.py` in Visual Studio Code. Extend the measurement model to include `Usab =~ Usab1 + Usab2` and `Price =~ Price1 + Price2`. Add `Usab` and `Price` as additional predictors of `Sat` in the structural model. Re-fit with `semopy` and report the path coefficients for all four predictors of Satisfaction. Which construct has the largest standardized path coefficient? Check CFI and RMSEA to confirm model fit.
+Create `StudentName_SEM.py` in Antigravity IDE. Extend the measurement model to include `Usab =~ Usab1 + Usab2` and `Price =~ Price1 + Price2`. Add `Usab` and `Price` as additional predictors of `Sat` in the structural model. Re-fit with `semopy` and report the path coefficients for all four predictors of Satisfaction. Which construct has the largest standardized path coefficient? Check CFI and RMSEA to confirm model fit.
 
 ### Evaluation Questions
 1. What two sub-models does SEM combine, and what does each assess?
@@ -789,7 +854,7 @@ Create `StudentName_SEM.py` in Visual Studio Code. Extend the measurement model 
 4. Why does SEM produce more accurate path coefficients than standard regression?
 5. In the Gogoro SEM, what is the hypothesized role of Customer Satisfaction?
 
-## Section 4: Integrated Model Testing
+## Session 3.4: Integrated Model Testing
 
 ### Objective
 To combine mediation and moderation in a unified framework
@@ -829,7 +894,7 @@ Brand Image may increase Satisfaction (mediated path), but this effect may be st
 import pandas as pd
 import statsmodels.api as sm
 
-df = pd.read_csv('gogoro_data.csv')
+df = pd.read_csv('data/gogoro_data.csv')
 
 df['Brand_c'] = df['Brand1'] - df['Brand1'].mean()
 df['Price_c'] = df['Price1'] - df['Price1'].mean()
@@ -854,7 +919,7 @@ print(f"Index of Moderated Mediation (IMM): {IMM:.3f}")
 > **Interpreting the Output:** **Line 1 — Interaction ($a_3$):** The coefficient on `Brand_x_Price` in the Satisfaction equation. If $p < 0.05$, $H_0$ for the moderated path is rejected — Price significantly moderates how Brand Image drives Satisfaction. **Line 2 — Path $b$:** The effect of mean-centered Satisfaction on Loyalty; a significant value confirms the mediating link. **Line 3 — IMM:** The product $a_3 \times b$ quantifies moderated mediation. A positive IMM indicates the indirect Brand → Sat → Loyal path is stronger at higher Price levels; a negative IMM indicates it weakens. Formal significance of the IMM requires bootstrapped confidence intervals (95% CI excluding zero = confirmed moderated mediation).
 
 ### Student Task
-Create `StudentName_IntegratedModel.py` in Visual Studio Code. Test whether `Usab1` moderates the mediated path from `Func1` (IV) through `Sat1` (Mediator) to `Loyal1` (DV). Report the Index of Moderated Mediation (IMM = $a_3 \times b$) and interpret whether the conditional indirect effect is stronger at high or low Usability.
+Create `StudentName_IntegratedModel.py` in Antigravity IDE. Test whether `Usab1` moderates the mediated path from `Func1` (IV) through `Sat1` (Mediator) to `Loyal1` (DV). Report the Index of Moderated Mediation (IMM = $a_3 \times b$) and interpret whether the conditional indirect effect is stronger at high or low Usability.
 
 ### Evaluation Questions
 1. What is moderated mediation, and how does it differ from simple mediation?
@@ -867,7 +932,7 @@ Create `StudentName_IntegratedModel.py` in Visual Studio Code. Test whether `Usa
 
 This final module introduces machine learning algorithms applied to business analytics — covering unsupervised learning (clustering), supervised classification, supervised regression, and model evaluation.
 
-## Section 1: Clustering
+## Session 4.1: Clustering
 
 ### Objective
 To apply K-Means clustering to segment Gogoro customers into distinct groups based on their construct scores, enabling targeted marketing strategies.
@@ -902,7 +967,7 @@ import pandas as pd
 from sklearn.cluster import KMeans
 from sklearn.preprocessing import StandardScaler
 
-df = pd.read_csv('gogoro_data.csv')
+df = pd.read_csv('data/gogoro_data.csv')
 
 df['Brand'] = df[['Brand1', 'Brand2']].mean(axis=1)
 df['Func']  = df[['Func1',  'Func2' ]].mean(axis=1)
@@ -920,7 +985,7 @@ print(df.groupby('Cluster')[['Brand', 'Func', 'Sat', 'Loyal']].mean().round(2))
 ```
 
 ### Student Task
-Create `StudentName_Clustering.py` in Visual Studio Code. Add `Price` and `Usab` construct scores to the feature set and re-run K-Means with $K = 3$. Print the cluster means for all six constructs. Write a one-sentence business description for each cluster based on their characteristic scores.
+Create `StudentName_Clustering.py` in Antigravity IDE. Add `Price` and `Usab` construct scores to the feature set and re-run K-Means with $K = 3$. Print the cluster means for all six constructs. Write a one-sentence business description for each cluster based on their characteristic scores.
 
 ### Evaluation Questions
 1. What is the difference between supervised and unsupervised machine learning?
@@ -929,7 +994,7 @@ Create `StudentName_Clustering.py` in Visual Studio Code. Add `Price` and `Usab`
 4. What does the Elbow Method reveal, and how is the optimal $K$ identified?
 5. How can customer clusters from K-Means inform Gogoro’s marketing strategy?
 
-## Section 2: Classification
+## Session 4.2: Classification
 
 ### Objective
 To predict a binary outcome (High vs Low Loyalty) using Logistic Regression and Decision Trees, and evaluate classifier performance using precision, recall, and F1-Score.
@@ -970,7 +1035,7 @@ from sklearn.model_selection import train_test_split
 from sklearn.metrics import classification_report
 from sklearn.preprocessing import StandardScaler
 
-df = pd.read_csv('gogoro_data.csv')
+df = pd.read_csv('data/gogoro_data.csv')
 
 df['Loyal_binary'] = (df[['Loyal1', 'Loyal2']].mean(axis=1) >= 4).astype(int)
 features = ['Brand1', 'Brand2', 'Func1', 'Func2', 'Sat1', 'Sat2']
@@ -991,7 +1056,7 @@ print(classification_report(y_test, clf.predict(X_test)))
 ```
 
 ### Student Task
-Create `StudentName_Classification.py` in Visual Studio Code. Replace `LogisticRegression` with `DecisionTreeClassifier` from `sklearn.tree`. Train on the same features and print the classification report. Compare accuracy and F1-Score between both models. Which performs better on the test set?
+Create `StudentName_Classification.py` in Antigravity IDE. Replace `LogisticRegression` with `DecisionTreeClassifier` from `sklearn.tree`. Train on the same features and print the classification report. Compare accuracy and F1-Score between both models. Which performs better on the test set?
 
 ### Evaluation Questions
 1. What is the difference between classification and regression in machine learning?
@@ -1000,7 +1065,7 @@ Create `StudentName_Classification.py` in Visual Studio Code. Replace `LogisticR
 4. What does a high Recall but low Precision indicate about a classifier?
 5. Why is it essential to evaluate classification models on a held-out test set?
 
-## Section 3: Regression
+## Session 4.3: Regression
 
 ### Objective
 To predict continuous outcomes (Customer Satisfaction scores) using Linear Regression, Ridge Regression, and Lasso Regression, and compare their predictive performance on unseen data.
@@ -1043,7 +1108,7 @@ from sklearn.model_selection import train_test_split
 from sklearn.metrics import mean_squared_error, r2_score
 from sklearn.preprocessing import StandardScaler
 
-df = pd.read_csv('gogoro_data.csv')
+df = pd.read_csv('data/gogoro_data.csv')
 features = ['Brand1', 'Brand2', 'Func1', 'Func2',
             'Usab1', 'Usab2', 'Price1', 'Price2']
 X = df[features]
@@ -1068,7 +1133,7 @@ for name, model in [('Linear', LinearRegression()),
 ```
 
 ### Student Task
-Create `StudentName_Regression.py` in Visual Studio Code. Using the same feature set and train-test split, predict `Loyal` (average of Loyal1 and Loyal2) instead of `Sat`. Compare Linear, Ridge, and Lasso using RMSE and $R^2$ on the test set. Adjust the `alpha` hyperparameter for Ridge and Lasso and observe the effect on test performance.
+Create `StudentName_Regression.py` in Antigravity IDE. Using the same feature set and train-test split, predict `Loyal` (average of Loyal1 and Loyal2) instead of `Sat`. Compare Linear, Ridge, and Lasso using RMSE and $R^2$ on the test set. Adjust the `alpha` hyperparameter for Ridge and Lasso and observe the effect on test performance.
 
 ### Evaluation Questions
 1. What is the fundamental difference between regression for hypothesis testing and regression in machine learning?
@@ -1077,7 +1142,7 @@ Create `StudentName_Regression.py` in Visual Studio Code. Using the same feature
 4. Why is RMSE evaluated on the test set rather than the training set?
 5. In the bias-variance trade-off, where does a heavily regularized model sit, and what are the implications?
 
-## Section 4: Model Evaluation and Selection
+## Session 4.4: Model Evaluation and Selection
 
 ### Objective
 To systematically compare machine learning models using cross-validation and performance metrics, and select the best model for deployment in a business context.
@@ -1120,7 +1185,7 @@ from sklearn.tree import DecisionTreeClassifier
 from sklearn.model_selection import cross_val_score, StratifiedKFold
 from sklearn.preprocessing import StandardScaler
 
-df = pd.read_csv('gogoro_data.csv')
+df = pd.read_csv('data/gogoro_data.csv')
 
 df['Loyal_binary'] = (df[['Loyal1', 'Loyal2']].mean(axis=1) >= 4).astype(int)
 features = ['Brand1', 'Brand2', 'Func1', 'Func2', 'Sat1', 'Sat2',
@@ -1143,7 +1208,7 @@ for name, model in models.items():
 ```
 
 ### Student Task
-Create `StudentName_ModelEvaluation.py` in Visual Studio Code. Add a third model — `RandomForestClassifier` from `sklearn.ensemble` (use `n_estimators=100`) — to the comparison loop. Report the 5-fold CV F1-Score for all three models. Which model would you recommend for Gogoro's churn prediction task? Justify your choice in a comment using at least two criteria (e.g., performance, interpretability, training time).
+Create `StudentName_ModelEvaluation.py` in Antigravity IDE. Add a third model — `RandomForestClassifier` from `sklearn.ensemble` (use `n_estimators=100`) — to the comparison loop. Report the 5-fold CV F1-Score for all three models. Which model would you recommend for Gogoro's churn prediction task? Justify your choice in a comment using at least two criteria (e.g., performance, interpretability, training time).
 
 ### Evaluation Questions
 1. Why is k-fold cross-validation preferred over a single train-test split for model evaluation?
@@ -1159,7 +1224,7 @@ Create `StudentName_ModelEvaluation.py` in Visual Studio Code. Add a third model
 
 ## Module 1: Data Preprocessing
 
-### Section 1: Data Cleaning
+### Session 1.1: Data Cleaning
 
 1. **Why is data cleaning the necessary first step before any statistical analysis?**
    Data cleaning ensures that results are not distorted by errors, missing values, or careless responses. Invalid inputs produce invalid outputs ("garbage in, garbage out"), undermining the credibility of all downstream analysis.
@@ -1178,7 +1243,7 @@ Create `StudentName_ModelEvaluation.py` in Visual Studio Code. Add a third model
 
 ---
 
-### Section 2: Descriptive Statistics
+### Session 1.2: Descriptive Statistics
 
 1. **What is central tendency in statistics?**
    Central tendency is the measure that identifies the center of a distribution. The three main measures are the mean (arithmetic average), median (middle value when sorted), and mode (most frequently occurring value).
@@ -1197,7 +1262,7 @@ Create `StudentName_ModelEvaluation.py` in Visual Studio Code. Add a third model
 
 ---
 
-### Section 3: Outlier Detection
+### Session 1.3: Outlier Detection
 
 1. **What is the difference between a univariate and a multivariate outlier?**
    A univariate outlier is extreme on a single variable. A multivariate outlier may appear normal on each individual variable but is anomalous in its combination of values across multiple variables simultaneously.
@@ -1216,7 +1281,7 @@ Create `StudentName_ModelEvaluation.py` in Visual Studio Code. Add a third model
 
 ---
 
-### Section 4: Normality Testing
+### Session 1.4: Normality Testing
 
 1. **Why is the assumption of normality important in parametric statistics?**
    Parametric tests (OLS regression, ANOVA, t-tests) assume that residuals or data follow a normal distribution. Violations can produce biased standard errors and incorrect p-values, leading to wrong inferences.
@@ -1237,7 +1302,7 @@ Create `StudentName_ModelEvaluation.py` in Visual Studio Code. Add a third model
 
 ## Module 2: Measurement Model Verification
 
-### Section 1: Reliability
+### Session 2.1: Reliability
 
 1. **What does reliability mean in the context of a survey measurement model?**
    Reliability refers to the internal consistency of measurement — whether multiple items designed to measure the same construct produce correlated, consistent responses free from random error.
@@ -1256,7 +1321,7 @@ Create `StudentName_ModelEvaluation.py` in Visual Studio Code. Add a third model
 
 ---
 
-### Section 2: Convergent Validity
+### Session 2.2: Convergent Validity
 
 1. **What does convergent validity measure?**
    Convergent validity assesses whether multiple items designed to measure the same theoretical construct correlate strongly with each other and load significantly onto a single underlying latent factor.
@@ -1275,7 +1340,7 @@ Create `StudentName_ModelEvaluation.py` in Visual Studio Code. Add a third model
 
 ---
 
-### Section 3: Discriminant Validity
+### Session 2.3: Discriminant Validity
 
 1. **Why is discriminant validity necessary in a survey?**
    Discriminant validity ensures that constructs measuring distinct concepts are statistically different from each other, preventing theoretical conflation of separate constructs in structural models.
@@ -1294,7 +1359,7 @@ Create `StudentName_ModelEvaluation.py` in Visual Studio Code. Add a third model
 
 ---
 
-### Section 4: Correlation Analysis
+### Session 2.4: Correlation Analysis
 
 1. **What does a Pearson correlation coefficient of $r = 0.72$ indicate about two variables?**
    A strong positive linear relationship: as one variable increases, the other tends to increase. The shared variance is $0.72^2 = 51.8\%$, indicating substantial co-variation between the two constructs.
@@ -1315,7 +1380,7 @@ Create `StudentName_ModelEvaluation.py` in Visual Studio Code. Add a third model
 
 ## Module 3: Mediation, Moderation, and SEM
 
-### Section 1: Mediating Effect
+### Session 3.1: Mediating Effect
 
 1. **What is the conceptual definition of a mediating variable?**
    A mediating variable lies in the causal pathway between the IV and DV, explaining the mechanism or process through which the IV exerts its influence on the DV.
@@ -1334,7 +1399,7 @@ Create `StudentName_ModelEvaluation.py` in Visual Studio Code. Add a third model
 
 ---
 
-### Section 2: Moderating Effect
+### Session 3.2: Moderating Effect
 
 1. **What is the conceptual definition of a moderating variable?**
    A moderating variable changes the strength or direction of the relationship between the IV and DV — it answers "for whom?" or "under what conditions?" the IV-DV relationship holds.
@@ -1353,7 +1418,7 @@ Create `StudentName_ModelEvaluation.py` in Visual Studio Code. Add a third model
 
 ---
 
-### Section 3: Structural Equation Modeling
+### Session 3.3: Structural Equation Modeling
 
 1. **What two sub-models does SEM combine, and what does each assess?**
    (1) **Measurement Model (CFA)**: assesses how well observed items measure latent constructs; (2) **Structural Model (Path Analysis)**: tests hypothesized directional relationships among latent constructs.
@@ -1372,7 +1437,7 @@ Create `StudentName_ModelEvaluation.py` in Visual Studio Code. Add a third model
 
 ---
 
-### Section 4: Integrated Model Testing
+### Session 3.4: Integrated Model Testing
 
 1. **What is moderated mediation, and how does it differ from simple mediation?**
    Moderated mediation tests whether the indirect effect (IV $\rightarrow$ M $\rightarrow$ DV) varies across levels of a moderating variable. Simple mediation assumes a constant indirect effect; moderated mediation allows it to differ by moderator level.
@@ -1393,7 +1458,7 @@ Create `StudentName_ModelEvaluation.py` in Visual Studio Code. Add a third model
 
 ## Module 4: Machine Learning for Business
 
-### Section 1: Clustering
+### Session 4.1: Clustering
 
 1. **What is the difference between supervised and unsupervised machine learning?**
    Supervised learning trains models on labeled data to predict known outcomes. Unsupervised learning discovers hidden patterns or groupings in unlabeled data without predefined target categories.
@@ -1412,7 +1477,7 @@ Create `StudentName_ModelEvaluation.py` in Visual Studio Code. Add a third model
 
 ---
 
-### Section 2: Classification
+### Session 4.2: Classification
 
 1. **What is the difference between classification and regression in machine learning?**
    Classification predicts a discrete categorical outcome (e.g., High vs Low Loyalty). Regression predicts a continuous numerical outcome (e.g., exact satisfaction score).
@@ -1431,7 +1496,7 @@ Create `StudentName_ModelEvaluation.py` in Visual Studio Code. Add a third model
 
 ---
 
-### Section 3: Regression
+### Session 4.3: Regression
 
 1. **What is the fundamental difference between regression for hypothesis testing and regression in machine learning?**
    Statistical regression focuses on inference — evaluating coefficients, p-values, and confidence intervals to test theory. ML regression focuses on minimizing prediction error on unseen data for accurate forecasting.
@@ -1450,7 +1515,7 @@ Create `StudentName_ModelEvaluation.py` in Visual Studio Code. Add a third model
 
 ---
 
-### Section 4: Model Evaluation and Selection
+### Session 4.4: Model Evaluation and Selection
 
 1. **Why is k-fold cross-validation preferred over a single train-test split for model evaluation?**
    A single split may produce a lucky or unlucky data partition. K-fold CV averages performance over $k$ different train/test partitions, producing a more stable and reliable estimate of generalization ability.
@@ -1470,8 +1535,9 @@ Create `StudentName_ModelEvaluation.py` in Visual Studio Code. Add a third model
 # References
 
 - Bhattacherjee, A. (2012). Social Science Research: Principles, Methods, and Practices. Global Text Project. https://digitalcommons.usf.edu/oa_textbooks/3/
-- Shu-Ling Hsu, S.-L. H., Shu-Ling Hsu, Y.-C. C., Yung-Chi Chang, I. V., & Ignasia Vabiola, W.-L. L. (2021). Determinants of customer loyalty of green products – The case of Gogoro in Taiwan. 企業管理學報, 46(4), 015–046. https://doi.org/10.53106/102596272021120464002
+- Hsu, S.-L., Chang, Y.-C., Vabiola, I., & Lin, W.-L. (2021). Determinants of customer loyalty of green products – The case of Gogoro in Taiwan. 企業管理學報, 46(4), 15–46. https://doi.org/10.53106/102596272021120464002
 
-[Finding Research Topics](./Research_Topic.html)
+# Additional Materials
 
-[Jupyter Notebooks](https://github.com/thugmba/Data_Science/tree/main/Labs)
+- [Finding Research Topics](Research_Topic.html)
+- [SEM Lab: Full Analysis of the Gogoro Survey](sem_lab.html)

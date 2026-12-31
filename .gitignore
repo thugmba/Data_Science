@@ -1,3 +1,24 @@
-Desktop.ini
-.claude
+# System files and local settings
+*Zone.Identifier
+[Dd]esktop.ini
+.claude/
+.vscode/
 Prompt.md
+__pycache__/
+.venv/
+
+# Quarto output (GitHub Actions renders the pages)
+/*_files/
+/.quarto/
+/_site/
+/*.html
+
+# Kept on this computer only
+/video/
+/video_scenario.md
+/syllabus/Syllabus.docx
+/Gogoro_Questionnaire*.docx
+/*.pdf
+
+# Official syllabus printouts (kept on this computer only)
+/syllabus/*.pdf
