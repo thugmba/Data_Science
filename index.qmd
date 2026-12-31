@@ -1,6 +1,10 @@
 ---
 title: "Data Science for Global Managers"
 subtitle: "Case Study: Gogoro Green Product Customer Satisfaction and Loyalty"
+date: last-modified
+date-format: "MMMM D, YYYY"
+language:
+  title-block-published: "Last updated"
 format:
   html:
     embed-resources: true
